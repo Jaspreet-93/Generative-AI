@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Open DreamCanvas</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #0f172a;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+        }
+
+        .container {
+            text-align: center;
+            background: #1e293b;
+            padding: 2rem;
+            border-radius: 1rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            margin-bottom: 2rem;
+        }
+
+        .btn {
+            display: block;
+            background: #3b82f6;
+            color: white;
+            text-decoration: none;
+            padding: 1rem 2rem;
+            border-radius: 0.5rem;
+            margin: 1rem;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+
+        .btn:hover {
+            background: #2563eb;
+        }
+
+        .sub-text {
+            color: #94a3b8;
+            font-size: 0.875rem;
+            margin-top: 2rem;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>Launch DreamCanvas</h1>
+        <p>Your app is running properly, but the port may vary.</p>
+        <p>Try these buttons in order until it opens:</p>
+
+        <a href="http://localhost:5173" class="btn" target="_blank">Open on Port 5173 (Default)</a>
+        <a href="http://localhost:5174" class="btn" target="_blank">Open on Port 5174</a>
+        <a href="http://localhost:5175" class="btn" target="_blank">Open on Port 5175 (Likely)</a>
+
+        <p class="sub-text">Note: Keep the "npm run dev" terminal open!</p>
+    </div>
+</body>
+
+</html>
