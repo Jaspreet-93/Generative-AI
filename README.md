@@ -12,12 +12,19 @@ Generative-AI/
 │   ├── src/
 │   │   ├── components/
 │   │   │   ├── ImageGenerator.jsx      # Controlled prompt input, Enhance Prompt & Surprise Me
-│   │   │   ├── ImageDisplay.jsx        # Loading/error/retry, PNG/JPG/WEBP export, Copy, Save, Seed
+│   │   │   ├── PromptDebugger.jsx      # Live 0–100 Accuracy Score & conflict fixer
+│   │   │   ├── CameraDirector.jsx      # Shot/lens/lighting/mood dials, Flux models & 4-Style Matrix
+│   │   │   ├── StyleDNA.jsx            # Client-side reference image style & color DNA extractor
+│   │   │   ├── MockupStudio.jsx        # Typography overlay, Rule of Thirds & social frames
+│   │   │   ├── ImageDisplay.jsx        # Split compare, palette extractor, canvas export & viewer
 │   │   │   ├── Gallery.jsx             # Saved Gallery with restore, delete & clear actions
 │   │   │   ├── StyleSelector.jsx       # Art style presets (including Photorealistic)
 │   │   │   ├── CelebritySelector.jsx   # Searchable quick-generate character presets
 │   │   │   └── ControlPanel.jsx        # Slide-out Studio Controls drawer (incl. Seed Control)
 │   │   ├── utils/
+│   │   │   ├── promptDirector.js       # Conflict-free prompt builder, presets & color grades
+│   │   │   ├── promptDebugger.js       # Prompt conflict & accuracy scoring engine
+│   │   │   ├── mockupConstants.js      # Font options, mockup frames & default overlay config
 │   │   │   ├── promptEnhancer.js       # Style-aware prompt enhancer & random prompt ideas
 │   │   │   ├── styleHelpers.js         # Style prompt templates
 │   │   │   └── celebrityHelpers.js     # 14 categories of character presets
@@ -48,9 +55,17 @@ Generative-AI/
 - **Art Styles**: `No Style`, `Photorealistic`, `Cyberpunk`, `Anime`, `3D Render`, `Watercolor`, `Oil Painting`.
 - **Quick Generate Characters**: Search and filter presets across 14 categories (Cartoons, Superheroes, Gaming, Bollywood, Hollywood, TV Stars, Musicians, K-Pop, Cricket, Football, Basketball, Tennis, WWE).
 - **Variations (1–4)**: Generate multiple variations with an interactive thumbnail switcher.
+- **Precision Accuracy & Camera Director**:
+  - **Prompt Accuracy Score & Conflict Debugger**: Live `0–100` score analyzing prompt detail, framing, lighting, vague filler words, and contradictory terms (`minimalist` vs `crowded`, `photorealistic` vs `anime`, etc.) with one-click fixes.
+  - **Exact Prompt Mode (`Strict Accuracy`)**: Disables silent server-side prompt rewriting (`enhance=false`), strips conflicting realism buzzwords on non-photo styles, and applies **Style-Aware Auto-Negative Prompts**.
+  - **Visual Dials & Flux Model Switcher**: Pick **Shot Framing**, **Lens**, **Lighting**, **Color Mood**, and **Flux model** (`flux`, `flux-realism`, `flux-anime`, `flux-3d`, `turbo`), plus a **Live Prompt Blueprint** inspector.
+  - **4-Style Matrix**: Generate the same subject and locked seed across 4 styles (`Photorealistic`, `Anime`, `Cyberpunk`, `Oil Painting`) side by side.
+- **Image-to-Style DNA Extractor**: Drag-and-drop any local reference image (100% client-side) to extract dominant colors, brightness, contrast, saturation, warmth/cool balance, recommended mood, and aspect ratio—and apply them to the studio in one click.
+- **Typography & Social Mockup Studio**: Add crisp, zero-typo **Headline** & **Subtitle** overlays with font styles, colors, alignment, and backdrops; preview inside **YouTube 16:9**, **Instagram Post**, **Story 9:16**, or **Poster Frame** mockups with an optional **Rule of Thirds** grid.
+- **Split Compare Slider & Dominant Palette Extractor**: Drag a live Before/After divider to compare **Original vs Graded** or any pinned **Ref A** image, and copy dominant `#RRGGBB` hex swatches extracted directly from generated artwork.
 - **Prompt Enhancer & Surprise Me**: One-click style-aware prompt enrichment and curated random prompt generator.
 - **Seed Control**: Fixed numeric seed input (`Reuse Last` / `Random`) in Studio Controls and clickable **Seed badges** under generated images for reproducible outputs on Pollinations AI & HuggingFace.
-- **Live Image Filters & Multi-Format Export**: Adjust **Brightness**, **Contrast**, and **Saturation** in real time; export as **`PNG`**, **`JPG`**, or **`WEBP`** with active filters applied via canvas rendering. Includes **Copy** (image/link clipboard support), **Save**, and **Open** actions.
+- **Film Color Grades & Multi-Format Export**: One-click grades (`Raw`, `Kodak Gold`, `Cinema`, `Noir B&W`, `Cyber Neon`, `Vintage Fade`, `Crisp Vivid`) plus **Brightness**, **Contrast**, **Saturation**, **Warmth / Cool**, and **Vignette** sliders; export as **`PNG`**, **`JPG`**, or **`WEBP`** with grading and typography baked in via canvas rendering. Includes **Copy**, **Save**, and **Open** actions.
 - **Saved Gallery**: Store up to 24 favorite images with metadata (prompt, style, ratio, seed) in `localStorage`. Click any thumbnail to restore it into the viewer, delete individual entries, or clear the gallery.
 - **Image Viewer Reliability**: Displays a loading spinner until remote images finish rendering, handles errors with a **Retry** button, uses `object-fit: contain` to prevent cropping, and safely opens base64 data URLs in a new tab via Blob URLs.
 - **Prompt History**: Safely persisted in `localStorage` with one-click re-generation and a **Clear** button.

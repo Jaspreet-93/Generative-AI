@@ -5,12 +5,29 @@ import StyleSelector from './components/StyleSelector';
 import CelebritySelector from './components/CelebritySelector';
 import ControlPanel from './components/ControlPanel';
 import Gallery from './components/Gallery';
-import { getStylePrompt } from './utils/styleHelpers';
+import CameraDirector from './components/CameraDirector';
+import PromptDebugger from './components/PromptDebugger';
+import StyleDNA from './components/StyleDNA';
+import MockupStudio from './components/MockupStudio';
+import { DEFAULT_OVERLAY } from './utils/mockupConstants';
+import { styles } from './utils/styleHelpers';
+import {
+  COLOR_GRADES,
+  STYLE_MATRIX_STYLES,
+  buildDirectedPrompt,
+  buildFilterString,
+} from './utils/promptDirector';
 
 const DEFAULT_NEGATIVE_PROMPT =
   'blurry, low quality, pixelated, ugly, deformed, disfigured, bad anatomy, bad proportions, extra limbs, cloned face, malformed, mutated, watermark, text, signature, cropped, worst quality, low resolution, amateur';
 
-const DEFAULT_FILTERS = { brightness: 100, contrast: 100, saturation: 100 };
+const DEFAULT_FILTERS = {
+  brightness: 100,
+  contrast: 100,
+  saturation: 100,
+  warmth: 0,
+  vignette: 0,
+};
 const GALLERY_STORAGE_KEY = 'dreamcanvas-gallery';
 const MAX_GALLERY_ITEMS = 24;
 
@@ -20,6 +37,8 @@ const PROVIDER_LABELS = {
   huggingface: 'HuggingFace RealVisXL',
   pollinations: 'Pollinations AI (Free)',
 };
+
+const getStyleLabel = (styleId) => styles.find((s) => s.id === styleId)?.label || styleId;
 
 const isValidApiKey = (value) => {
   if (!value || typeof value !== 'string') return false;
@@ -53,7 +72,7 @@ function App() {
   // Core State
   const [prompt, setPrompt] = useState('');
   const [lastPrompt, setLastPrompt] = useState('');
-  const [imageItems, setImageItems] = useState([]); // [{ url, seed }]
+  const [imageItems, setImageItems] = useState([]); // [{ url, seed, label }]
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -61,9 +80,21 @@ function App() {
   const [isHighQuality, setIsHighQuality] = useState(false);
   const [selectedRatio, setSelectedRatio] = useState('square');
 
+  // Camera & Accuracy Director State
+  const [shotId, setShotId] = useState('auto');
+  const [lensId, setLensId] = useState('auto');
+  const [lightingId, setLightingId] = useState('auto');
+  const [moodId, setMoodId] = useState('auto');
+  const [fidelityId, setFidelityId] = useState('strict');
+  const [styleAwareNegative, setStyleAwareNegative] = useState(true);
+  const [pollinationsModel, setPollinationsModel] = useState('flux');
+
   // Studio & Feature State
   const [seedInput, setSeedInput] = useState('');
   const [lastSeed, setLastSeed] = useState(null);
+  const [compareUrl, setCompareUrl] = useState(null);
+  const [activeGrade, setActiveGrade] = useState('raw');
+  const [overlay, setOverlay] = useState(DEFAULT_OVERLAY);
   const [gallery, setGallery] = useState(() => {
     const saved = loadJsonStorage(GALLERY_STORAGE_KEY, []);
     return Array.isArray(saved) ? saved : [];
@@ -120,13 +151,42 @@ function App() {
     return 'pollinations';
   }, [selectedProvider, configuredProviders]);
 
+  const liveBlueprint = useMemo(
+    () =>
+      buildDirectedPrompt({
+        basePrompt: prompt || lastPrompt || '',
+        styleId: selectedStyle,
+        shotId,
+        lensId,
+        lightingId,
+        moodId,
+        fidelityId,
+        isHighQuality,
+        baseNegative: negativePrompt,
+        styleAwareNegative,
+      }),
+    [
+      prompt,
+      lastPrompt,
+      selectedStyle,
+      shotId,
+      lensId,
+      lightingId,
+      moodId,
+      fidelityId,
+      isHighQuality,
+      negativePrompt,
+      styleAwareNegative,
+    ]
+  );
+
   // Apply theme
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', isDarkMode ? 'dark' : 'light');
     try {
       localStorage.setItem('dreamcanvas-theme', isDarkMode ? 'dark' : 'light');
     } catch {
-      // Ignore storage quota / privacy errors
+      // Ignore storage errors
     }
   }, [isDarkMode]);
 
@@ -139,25 +199,14 @@ function App() {
     }
   }, [negativePrompt]);
 
-  const generateImage = async (rawPrompt) => {
-    const basePrompt = (rawPrompt ?? prompt).trim();
-    if (!basePrompt) return;
-
-    setPrompt(basePrompt);
-    setLastPrompt(basePrompt);
-    setIsLoading(true);
-    setError(null);
-    setImageItems([]);
-    setSelectedImageIndex(0);
-
+  const resolveSeed = () => {
     const parsedSeed = seedInput.trim() === '' ? null : Number.parseInt(seedInput, 10);
-    const baseSeed =
-      parsedSeed !== null && Number.isFinite(parsedSeed) && parsedSeed >= 0
-        ? parsedSeed
-        : Math.floor(Math.random() * 1000000);
-    setLastSeed(baseSeed);
+    return parsedSeed !== null && Number.isFinite(parsedSeed) && parsedSeed >= 0
+      ? parsedSeed
+      : Math.floor(Math.random() * 1000000);
+  };
 
-    // Save to prompt history
+  const recordHistory = (basePrompt) => {
     const newHistory = [basePrompt, ...promptHistory.filter((p) => p !== basePrompt)].slice(0, 10);
     setPromptHistory(newHistory);
     try {
@@ -165,206 +214,281 @@ function App() {
     } catch {
       // Ignore storage errors
     }
+  };
 
-    const styleSuffix = getStylePrompt(selectedStyle);
-    const fullPrompt = basePrompt + styleSuffix;
-    const trimmedNegative = negativePrompt.trim() || DEFAULT_NEGATIVE_PROMPT;
-
-    try {
-      if (activeProvider === 'gemini') {
-        if (!configuredProviders.gemini) {
-          throw new Error('Gemini API key is not configured. Add VITE_GEMINI_API_KEY to .env or switch to Auto / Pollinations.');
-        }
-
-        let enhancedPrompt = fullPrompt;
-        if (isHighQuality) {
-          enhancedPrompt += ', masterpiece, best quality, 8K ultra HD, highly detailed, sharp focus, professional, cinematic lighting';
-        }
-
-        const urls = [];
-        for (let i = 0; i < variationCount; i++) {
-          const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${envKeys.gemini}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: [
-                  {
-                    parts: [
-                      {
-                        text:
-                          enhancedPrompt +
-                          (variationCount > 1 ? ` (variation ${i + 1})` : ''),
-                      },
-                    ],
-                  },
-                ],
-                generationConfig: {
-                  responseModalities: ['TEXT', 'IMAGE'],
-                },
-              }),
-            }
-          );
-
-          if (!response.ok) {
-            const errorData = await response.json().catch(() => ({}));
-            throw new Error(errorData.error?.message || `Gemini API failed (${response.status})`);
-          }
-
-          const data = await response.json();
-          const candidates = data.candidates || [];
-          for (const candidate of candidates) {
-            const parts = candidate.content?.parts || [];
-            for (const part of parts) {
-              if (part.inlineData) {
-                const mimeType = part.inlineData.mimeType || 'image/png';
-                urls.push(`data:${mimeType};base64,${part.inlineData.data}`);
-              }
-            }
-          }
-        }
-
-        if (urls.length === 0) {
-          throw new Error('No image returned from Gemini API.');
-        }
-        setImageItems(urls.map((url) => ({ url, seed: null })));
-        return;
+  const runProviderBatch = async (specs) => {
+    // specs: [{ styleId, label, seed, directed }]
+    if (activeProvider === 'gemini') {
+      if (!configuredProviders.gemini) {
+        throw new Error('Gemini API key is not configured. Add VITE_GEMINI_API_KEY to .env or switch to Auto / Pollinations.');
       }
 
-      if (activeProvider === 'openai') {
-        if (!configuredProviders.openai) {
-          throw new Error('OpenAI API key is not configured. Add VITE_OPENAI_API_KEY to .env or switch to Auto / Pollinations.');
+      const items = [];
+      for (const spec of specs) {
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${envKeys.gemini}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [
+                    {
+                      text:
+                        spec.directed.positivePrompt +
+                        (spec.directed.negativePrompt ? `\nAvoid: ${spec.directed.negativePrompt}` : ''),
+                    },
+                  ],
+                },
+              ],
+              generationConfig: {
+                responseModalities: ['TEXT', 'IMAGE'],
+              },
+            }),
+          }
+        );
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(errorData.error?.message || `Gemini API failed (${response.status})`);
         }
 
-        const sizeMap = {
-          square: '1024x1024',
-          portrait: '1024x1792',
-          landscape: '1792x1024',
-        };
+        const data = await response.json();
+        const candidates = data.candidates || [];
+        for (const candidate of candidates) {
+          const parts = candidate.content?.parts || [];
+          for (const part of parts) {
+            if (part.inlineData) {
+              const mimeType = part.inlineData.mimeType || 'image/png';
+              items.push({
+                url: `data:${mimeType};base64,${part.inlineData.data}`,
+                seed: null,
+                label: spec.label,
+                styleId: spec.styleId,
+              });
+            }
+          }
+        }
+      }
 
-        const urls = [];
-        for (let i = 0; i < variationCount; i++) {
-          const response = await fetch('https://api.openai.com/v1/images/generations', {
+      if (items.length === 0) throw new Error('No image returned from Gemini API.');
+      return items;
+    }
+
+    if (activeProvider === 'openai') {
+      if (!configuredProviders.openai) {
+        throw new Error('OpenAI API key is not configured. Add VITE_OPENAI_API_KEY to .env or switch to Auto / Pollinations.');
+      }
+
+      const sizeMap = {
+        square: '1024x1024',
+        portrait: '1024x1792',
+        landscape: '1792x1024',
+      };
+
+      const items = [];
+      for (const spec of specs) {
+        const response = await fetch('https://api.openai.com/v1/images/generations', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${envKeys.openai}`,
+          },
+          body: JSON.stringify({
+            model: 'dall-e-3',
+            prompt: spec.directed.positivePrompt,
+            n: 1,
+            size: sizeMap[selectedRatio] || '1024x1024',
+            quality: isHighQuality ? 'hd' : 'standard',
+          }),
+        });
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(errorData.error?.message || `OpenAI API failed (${response.status})`);
+        }
+
+        const data = await response.json();
+        if (data.data?.[0]?.url) {
+          items.push({
+            url: data.data[0].url,
+            seed: null,
+            label: spec.label,
+            styleId: spec.styleId,
+          });
+        }
+      }
+
+      if (items.length === 0) throw new Error('No image returned from OpenAI API.');
+      return items;
+    }
+
+    if (activeProvider === 'huggingface') {
+      if (!configuredProviders.huggingface) {
+        throw new Error('HuggingFace token is not configured. Add VITE_HF_TOKEN to .env or switch to Auto / Pollinations.');
+      }
+
+      const width = selectedRatio === 'portrait' ? 768 : 1024;
+      const height = selectedRatio === 'landscape' ? 768 : 1024;
+
+      const items = [];
+      for (const spec of specs) {
+        const response = await fetch(
+          'https://router.huggingface.co/hf-inference/models/SG161222/RealVisXL_V4.0',
+          {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              Authorization: `Bearer ${envKeys.openai}`,
+              Authorization: `Bearer ${envKeys.huggingface}`,
             },
             body: JSON.stringify({
-              model: 'dall-e-3',
-              prompt: fullPrompt,
-              n: 1,
-              size: sizeMap[selectedRatio] || '1024x1024',
-              quality: isHighQuality ? 'hd' : 'standard',
-            }),
-          });
-
-          if (!response.ok) {
-            const errorData = await response.json().catch(() => ({}));
-            throw new Error(errorData.error?.message || `OpenAI API failed (${response.status})`);
-          }
-
-          const data = await response.json();
-          if (data.data?.[0]?.url) {
-            urls.push(data.data[0].url);
-          }
-        }
-
-        if (urls.length === 0) {
-          throw new Error('No image returned from OpenAI API.');
-        }
-        setImageItems(urls.map((url) => ({ url, seed: null })));
-        return;
-      }
-
-      if (activeProvider === 'huggingface') {
-        if (!configuredProviders.huggingface) {
-          throw new Error('HuggingFace token is not configured. Add VITE_HF_TOKEN to .env or switch to Auto / Pollinations.');
-        }
-
-        const width = selectedRatio === 'portrait' ? 768 : 1024;
-        const height = selectedRatio === 'landscape' ? 768 : 1024;
-        const hfPrompt =
-          selectedStyle === 'photorealistic'
-            ? `(photorealistic:1.4), raw photo of ${basePrompt}, detailed skin texture, 8k uhd, dslr, sharp focus`
-            : fullPrompt;
-
-        const items = [];
-        for (let i = 0; i < variationCount; i++) {
-          const seed = baseSeed + i;
-          const response = await fetch(
-            'https://router.huggingface.co/hf-inference/models/SG161222/RealVisXL_V4.0',
-            {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${envKeys.huggingface}`,
+              inputs: spec.directed.positivePrompt,
+              parameters: {
+                negative_prompt: spec.directed.negativePrompt,
+                num_inference_steps: isHighQuality ? 40 : 25,
+                guidance_scale: fidelityId === 'strict' ? 8.5 : 7.5,
+                width,
+                height,
+                seed: spec.seed,
               },
-              body: JSON.stringify({
-                inputs: hfPrompt,
-                parameters: {
-                  negative_prompt: trimmedNegative,
-                  num_inference_steps: isHighQuality ? 40 : 25,
-                  guidance_scale: 7.5,
-                  width,
-                  height,
-                  seed,
-                },
-              }),
-            }
-          );
-
-          if (!response.ok) {
-            const errText = await response.text().catch(() => '');
-            throw new Error(`HuggingFace API Error (${response.status}): ${errText || 'Request failed'}`);
+            }),
           }
+        );
 
-          const blob = await response.blob();
-          const dataUrl = await blobToDataUrl(blob);
-          items.push({ url: dataUrl, seed });
+        if (!response.ok) {
+          const errText = await response.text().catch(() => '');
+          throw new Error(`HuggingFace API Error (${response.status}): ${errText || 'Request failed'}`);
         }
 
-        setImageItems(items);
-        return;
-      }
-
-      // Default / Free fallback: Pollinations.ai
-      let enhancedPrompt = fullPrompt;
-      let width = 1024;
-      let height = 1024;
-
-      if (selectedRatio === 'portrait') {
-        width = 768;
-        height = 1024;
-      } else if (selectedRatio === 'landscape') {
-        width = 1024;
-        height = 768;
-      }
-
-      if (isHighQuality) {
-        enhancedPrompt +=
-          ', masterpiece, best quality, 8K ultra HD, highly detailed, sharp focus, professional, cinematic lighting, vibrant colors, perfect composition';
-      } else {
-        enhancedPrompt += ', high quality, detailed, sharp, professional quality';
-      }
-
-      const encodedPrompt = encodeURIComponent(enhancedPrompt);
-      const encodedNegative = encodeURIComponent(trimmedNegative);
-
-      const items = [];
-      for (let i = 0; i < variationCount; i++) {
-        const seed = baseSeed + i;
+        const blob = await response.blob();
+        const dataUrl = await blobToDataUrl(blob);
         items.push({
-          url: `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}&nologo=true&seed=${seed}&model=flux&negative_prompt=${encodedNegative}&enhance=true`,
-          seed,
+          url: dataUrl,
+          seed: spec.seed,
+          label: spec.label,
+          styleId: spec.styleId,
         });
       }
 
+      return items;
+    }
+
+    // Default / Free fallback: Pollinations.ai
+    let width = 1024;
+    let height = 1024;
+    if (selectedRatio === 'portrait') {
+      width = 768;
+      height = 1024;
+    } else if (selectedRatio === 'landscape') {
+      width = 1024;
+      height = 768;
+    }
+
+    return specs.map((spec) => {
+      const encodedPrompt = encodeURIComponent(spec.directed.positivePrompt);
+      const encodedNegative = encodeURIComponent(spec.directed.negativePrompt);
+      const modelParam = spec.model || pollinationsModel;
+      return {
+        url: `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}&nologo=true&seed=${spec.seed}&model=${modelParam}&negative_prompt=${encodedNegative}&enhance=${spec.directed.enhance}`,
+        seed: spec.seed,
+        label: spec.label,
+        styleId: spec.styleId,
+      };
+    });
+  };
+
+  const generateImage = async (rawPrompt) => {
+    const basePrompt = (rawPrompt ?? prompt).trim();
+    if (!basePrompt) return;
+
+    const baseSeed = resolveSeed();
+    setPrompt(basePrompt);
+    setLastPrompt(basePrompt);
+    setLastSeed(baseSeed);
+    setIsLoading(true);
+    setError(null);
+    setImageItems([]);
+    setSelectedImageIndex(0);
+    recordHistory(basePrompt);
+
+    const directed = buildDirectedPrompt({
+      basePrompt,
+      styleId: selectedStyle,
+      shotId,
+      lensId,
+      lightingId,
+      moodId,
+      fidelityId,
+      isHighQuality,
+      baseNegative: negativePrompt,
+      styleAwareNegative,
+    });
+
+    const specs = Array.from({ length: variationCount }, (_, i) => ({
+      styleId: selectedStyle,
+      label: variationCount > 1 ? `Var ${i + 1}` : null,
+      seed: baseSeed + i,
+      directed,
+    }));
+
+    try {
+      const items = await runProviderBatch(specs);
       setImageItems(items);
     } catch (err) {
       console.error(err);
       setError(err.message || 'Failed to dream up an image. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const runStyleMatrix = async () => {
+    const basePrompt = (prompt || lastPrompt).trim();
+    if (!basePrompt) return;
+
+    const lockedSeed = resolveSeed();
+    setPrompt(basePrompt);
+    setLastPrompt(basePrompt);
+    setLastSeed(lockedSeed);
+    setIsLoading(true);
+    setError(null);
+    setImageItems([]);
+    setSelectedImageIndex(0);
+    recordHistory(basePrompt);
+
+    const modelByStyle = {
+      photorealistic: 'flux-realism',
+      anime: 'flux-anime',
+      cyberpunk: 'flux',
+      oil: 'flux',
+    };
+
+    const specs = STYLE_MATRIX_STYLES.map((styleId) => ({
+      styleId,
+      label: getStyleLabel(styleId),
+      seed: lockedSeed, // Exact same seed across all 4 styles!
+      model: modelByStyle[styleId] || pollinationsModel,
+      directed: buildDirectedPrompt({
+        basePrompt,
+        styleId,
+        shotId,
+        lensId,
+        lightingId,
+        moodId,
+        fidelityId,
+        isHighQuality,
+        baseNegative: negativePrompt,
+        styleAwareNegative,
+      }),
+    }));
+
+    try {
+      const items = await runProviderBatch(specs);
+      setImageItems(items);
+    } catch (err) {
+      console.error(err);
+      setError(err.message || 'Failed to run Style Matrix. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -379,8 +503,50 @@ function App() {
     }
   };
 
+  const applyColorGrade = (gradeId) => {
+    const grade = COLOR_GRADES.find((g) => g.id === gradeId);
+    if (!grade) return;
+    setActiveGrade(gradeId);
+    setFilters({
+      brightness: grade.brightness,
+      contrast: grade.contrast,
+      saturation: grade.saturation,
+      warmth: grade.warmth,
+      vignette: grade.vignette,
+    });
+  };
+
+  const updateFilterSlider = (key, value) => {
+    setActiveGrade('custom');
+    setFilters((prev) => ({ ...prev, [key]: Number(value) }));
+  };
+
   const resetFilters = () => {
+    setActiveGrade('raw');
     setFilters(DEFAULT_FILTERS);
+  };
+
+  const resetDirection = () => {
+    setShotId('auto');
+    setLensId('auto');
+    setLightingId('auto');
+    setMoodId('auto');
+    setFidelityId('strict');
+    setStyleAwareNegative(true);
+    setPollinationsModel('flux');
+  };
+
+  const handleApplyStyleDNA = (dna) => {
+    setMoodId(dna.moodId);
+    setSelectedRatio(dna.ratio);
+    setActiveGrade('custom');
+    setFilters((prev) => ({
+      ...prev,
+      brightness: dna.brightness,
+      contrast: dna.contrast,
+      saturation: dna.saturation,
+      warmth: dna.warmth,
+    }));
   };
 
   const persistGallery = (nextGallery) => {
@@ -403,14 +569,13 @@ function App() {
       id: `${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       url: currentImageItem.url,
       prompt: lastPrompt || prompt.trim() || 'Untitled artwork',
-      style: selectedStyle,
+      style: currentImageItem.styleId || selectedStyle,
       ratio: selectedRatio,
       seed: currentImageItem.seed,
       provider: activeProvider,
       createdAt: Date.now(),
     };
-    const next = [entry, ...gallery].slice(0, MAX_GALLERY_ITEMS);
-    persistGallery(next);
+    persistGallery([entry, ...gallery].slice(0, MAX_GALLERY_ITEMS));
   };
 
   const handleRestoreGalleryItem = (item) => {
@@ -419,7 +584,7 @@ function App() {
     setLastPrompt(item.prompt);
     setSelectedStyle(item.style || 'none');
     setSelectedRatio(item.ratio || 'square');
-    setImageItems([{ url: item.url, seed: item.seed ?? null }]);
+    setImageItems([{ url: item.url, seed: item.seed ?? null, label: getStyleLabel(item.style) }]);
     setSelectedImageIndex(0);
     if (item.seed !== null && item.seed !== undefined) {
       setLastSeed(item.seed);
@@ -446,7 +611,7 @@ function App() {
     currentImageUrl && gallery.some((item) => item.url === currentImageUrl)
   );
   const filterStyle = {
-    filter: `brightness(${filters.brightness}%) contrast(${filters.contrast}%) saturate(${filters.saturation}%)`,
+    filter: buildFilterString(filters),
   };
 
   return (
@@ -455,10 +620,15 @@ function App() {
         <div className="header-content">
           <div className="header-brand">
             <h1 className="app-title">DreamCanvas</h1>
-            <p className="app-subtitle">Turn your words into visual masterpieces</p>
-            <span className="provider-badge" title="Active AI generation provider">
-              Engine: {PROVIDER_LABELS[activeProvider]}
-            </span>
+            <p className="app-subtitle">Precision AI Image Studio — Not Just a Chat Box</p>
+            <div className="badge-row">
+              <span className="provider-badge" title="Active AI generation provider">
+                Engine: {PROVIDER_LABELS[activeProvider]}
+              </span>
+              <span className="provider-badge fidelity-pill">
+                {fidelityId === 'strict' ? 'Exact Prompt Mode' : fidelityId === 'balanced' ? 'Balanced Fidelity' : 'Creative Boost'}
+              </span>
+            </div>
           </div>
           <div className="header-actions">
             <button
@@ -481,22 +651,27 @@ function App() {
       </header>
 
       <main className="main-layout">
-        {/* Left Side: Image Display */}
+        {/* Left Side: Image Display, Variations, Color Grading & Gallery */}
         <section className="image-section">
           <ImageDisplay
             imageUrl={currentImageUrl}
+            imageLabel={currentImageItem?.label || null}
             isLoading={isLoading}
             error={error}
             filters={filters}
             filterStyle={filterStyle}
+            overlay={overlay}
             onRetry={lastPrompt ? () => generateImage(lastPrompt) : undefined}
             activeSeed={currentImageItem?.seed ?? null}
             onLockSeed={handleLockSeed}
             onSaveToGallery={handleSaveToGallery}
             isSaved={isCurrentSaved}
+            compareUrl={compareUrl}
+            onPinCompare={(url) => setCompareUrl(url)}
+            onClearCompare={() => setCompareUrl(null)}
           />
 
-          {/* Variation Thumbnails */}
+          {/* Variation / Style Matrix Thumbnails */}
           {imageItems.length > 1 && (
             <div className="variation-thumbnails">
               {imageItems.map((item, index) => (
@@ -504,21 +679,36 @@ function App() {
                   key={`${item.url}-${index}`}
                   className={`thumbnail ${index === selectedImageIndex ? 'active' : ''}`}
                   onClick={() => setSelectedImageIndex(index)}
-                  title={`Variation ${index + 1}${item.seed !== null ? ` (Seed ${item.seed})` : ''}`}
+                  title={`${item.label || `Variation ${index + 1}`}${item.seed !== null ? ` (Seed ${item.seed})` : ''}`}
                 >
-                  <img src={item.url} alt={`Variation ${index + 1}`} />
+                  <img src={item.url} alt={item.label || `Variation ${index + 1}`} />
+                  {item.label && <span className="thumb-label">{item.label}</span>}
                 </button>
               ))}
             </div>
           )}
 
-          {/* Image Filters */}
+          {/* Color Grading & Image Filters */}
           {currentImageUrl && !isLoading && (
             <div className="inline-panel filters-panel">
               <div className="filter-header">
-                <p className="section-label" style={{ marginBottom: 0 }}>Image Filters</p>
+                <p className="section-label" style={{ marginBottom: 0 }}>Color Grading &amp; Filters</p>
                 <button className="reset-btn" onClick={resetFilters}>Reset</button>
               </div>
+
+              <div className="grade-chips">
+                {COLOR_GRADES.map((grade) => (
+                  <button
+                    key={grade.id}
+                    type="button"
+                    className={`director-chip ${activeGrade === grade.id ? 'active' : ''}`}
+                    onClick={() => applyColorGrade(grade.id)}
+                  >
+                    {grade.label}
+                  </button>
+                ))}
+              </div>
+
               <div className="filter-slider">
                 <label>Brightness: {filters.brightness}%</label>
                 <input
@@ -526,7 +716,7 @@ function App() {
                   min="50"
                   max="150"
                   value={filters.brightness}
-                  onChange={(e) => setFilters({ ...filters, brightness: Number(e.target.value) })}
+                  onChange={(e) => updateFilterSlider('brightness', e.target.value)}
                 />
               </div>
               <div className="filter-slider">
@@ -536,7 +726,7 @@ function App() {
                   min="50"
                   max="150"
                   value={filters.contrast}
-                  onChange={(e) => setFilters({ ...filters, contrast: Number(e.target.value) })}
+                  onChange={(e) => updateFilterSlider('contrast', e.target.value)}
                 />
               </div>
               <div className="filter-slider">
@@ -546,11 +736,32 @@ function App() {
                   min="0"
                   max="200"
                   value={filters.saturation}
-                  onChange={(e) => setFilters({ ...filters, saturation: Number(e.target.value) })}
+                  onChange={(e) => updateFilterSlider('saturation', e.target.value)}
+                />
+              </div>
+              <div className="filter-slider">
+                <label>Warmth / Cool: {filters.warmth > 0 ? `+${filters.warmth}` : filters.warmth}</label>
+                <input
+                  type="range"
+                  min="-40"
+                  max="40"
+                  value={filters.warmth}
+                  onChange={(e) => updateFilterSlider('warmth', e.target.value)}
+                />
+              </div>
+              <div className="filter-slider">
+                <label>Vignette: {filters.vignette}%</label>
+                <input
+                  type="range"
+                  min="0"
+                  max="70"
+                  value={filters.vignette}
+                  onChange={(e) => updateFilterSlider('vignette', e.target.value)}
                 />
               </div>
             </div>
           )}
+
           {/* Saved Gallery */}
           <Gallery
             items={gallery}
@@ -561,7 +772,7 @@ function App() {
           />
         </section>
 
-        {/* Right Side: All Controls */}
+        {/* Right Side: Studio Controls */}
         <section className="controls-section">
           {/* Prompt Input */}
           <ImageGenerator
@@ -571,6 +782,58 @@ function App() {
             isGenerating={isLoading}
             selectedStyle={selectedStyle}
           />
+
+          {/* Live Prompt Accuracy Score & Conflict Debugger */}
+          <PromptDebugger
+            prompt={prompt}
+            onPromptChange={setPrompt}
+            selectedStyle={selectedStyle}
+            shotId={shotId}
+            onShotChange={setShotId}
+            lensId={lensId}
+            lightingId={lightingId}
+            onLightingChange={setLightingId}
+            moodId={moodId}
+          />
+
+          {/* Typography & Social Mockup Studio */}
+          <MockupStudio
+            overlay={overlay}
+            onChange={setOverlay}
+            onReset={() => setOverlay(DEFAULT_OVERLAY)}
+          />
+
+          {/* Image-to-Style DNA Extractor */}
+          <StyleDNA onApplyDNA={handleApplyStyleDNA} />
+
+          {/* Camera & Accuracy Director */}
+          <CameraDirector
+            shotId={shotId}
+            onShotChange={setShotId}
+            lensId={lensId}
+            onLensChange={setLensId}
+            lightingId={lightingId}
+            onLightingChange={setLightingId}
+            moodId={moodId}
+            onMoodChange={setMoodId}
+            fidelityId={fidelityId}
+            onFidelityChange={setFidelityId}
+            styleAwareNegative={styleAwareNegative}
+            onStyleAwareNegativeChange={setStyleAwareNegative}
+            pollinationsModel={pollinationsModel}
+            onPollinationsModelChange={setPollinationsModel}
+            activeProvider={activeProvider}
+            blueprint={liveBlueprint}
+            onRunStyleMatrix={runStyleMatrix}
+            canRunMatrix={Boolean((prompt || lastPrompt).trim())}
+            isGenerating={isLoading}
+            onResetDirection={resetDirection}
+          />
+
+          {/* Style Selector */}
+          <div className="inline-panel">
+            <StyleSelector selectedStyle={selectedStyle} onSelect={setSelectedStyle} />
+          </div>
 
           {/* Prompt History */}
           {promptHistory.length > 0 && (
@@ -596,11 +859,6 @@ function App() {
               </div>
             </div>
           )}
-
-          {/* Style Selector */}
-          <div className="inline-panel">
-            <StyleSelector selectedStyle={selectedStyle} onSelect={setSelectedStyle} />
-          </div>
 
           {/* Celebrity Quick Generate */}
           <div className="inline-panel celebrity-panel">
@@ -656,7 +914,7 @@ function App() {
             <label className="toggle-container">
               <span className="toggle-label">
                 <span className="toggle-title">High Quality</span>
-                <span className="toggle-desc">Slower, but more detailed</span>
+                <span className="toggle-desc">Adds fine-detail cues &amp; higher inference steps</span>
               </span>
               <input
                 type="checkbox"
