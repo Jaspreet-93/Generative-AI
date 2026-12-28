@@ -7,6 +7,12 @@ const ImageGenerator = ({
     onGenerate,
     isGenerating,
     selectedStyle = 'none',
+    selectedRatio,
+    onRatioChange,
+    variationCount,
+    onVariationChange,
+    isHighQuality,
+    onQualityChange,
 }) => {
     const handleSubmit = (e) => {
         e.preventDefault();
@@ -15,22 +21,12 @@ const ImageGenerator = ({
         }
     };
 
-    const handleEnhance = () => {
-        if (!prompt.trim() || isGenerating) return;
-        onPromptChange(enhancePrompt(prompt, selectedStyle));
-    };
-
-    const handleSurprise = () => {
-        if (isGenerating) return;
-        onPromptChange(getRandomPrompt(prompt));
-    };
-
     return (
-        <form className="glass-panel input-container" onSubmit={handleSubmit}>
+        <form className="composer-form" onSubmit={handleSubmit}>
             <div className="prompt-wrapper">
                 <textarea
                     className="prompt-input"
-                    placeholder="Describe the image you want to see... e.g., 'A futuristic city on Mars at sunset'"
+                    placeholder="Describe your scene... e.g., 'A glass cabin in a misty pine forest at golden hour'"
                     value={prompt}
                     onChange={(e) => onPromptChange(e.target.value)}
                     onKeyDown={(e) => {
@@ -54,25 +50,69 @@ const ImageGenerator = ({
                 )}
             </div>
 
-            <div className="prompt-tools">
+            <div className="composer-quick-row">
+                <div className="prompt-tools">
+                    <button
+                        type="button"
+                        className="tool-chip"
+                        onClick={() => prompt.trim() && onPromptChange(enhancePrompt(prompt, selectedStyle))}
+                        disabled={!prompt.trim() || isGenerating}
+                        title="Add style-aware details"
+                    >
+                        ✨ Enhance
+                    </button>
+                    <button
+                        type="button"
+                        className="tool-chip"
+                        onClick={() => onPromptChange(getRandomPrompt(prompt))}
+                        disabled={isGenerating}
+                        title="Try a creative prompt"
+                    >
+                        🎲 Surprise
+                    </button>
+                </div>
+
                 <button
                     type="button"
-                    className="tool-chip"
-                    onClick={handleEnhance}
-                    disabled={!prompt.trim() || isGenerating}
-                    title="Enrich your prompt with style-aware details"
+                    className={`hd-pill ${isHighQuality ? 'active' : ''}`}
+                    onClick={() => onQualityChange(!isHighQuality)}
+                    title="Toggle high-detail cues & higher inference steps"
                 >
-                    ✨ Enhance Prompt
+                    HD {isHighQuality ? 'ON' : 'OFF'}
                 </button>
-                <button
-                    type="button"
-                    className="tool-chip"
-                    onClick={handleSurprise}
-                    disabled={isGenerating}
-                    title="Fill with a random creative prompt"
-                >
-                    🎲 Surprise Me
-                </button>
+            </div>
+
+            <div className="composer-params">
+                <div className="segmented-mini" role="group" aria-label="Aspect Ratio">
+                    {[
+                        { id: 'square', label: '1:1' },
+                        { id: 'portrait', label: '3:4' },
+                        { id: 'landscape', label: '4:3' },
+                    ].map((r) => (
+                        <button
+                            key={r.id}
+                            type="button"
+                            className={`seg-btn ${selectedRatio === r.id ? 'active' : ''}`}
+                            onClick={() => onRatioChange(r.id)}
+                        >
+                            {r.label}
+                        </button>
+                    ))}
+                </div>
+
+                <div className="segmented-mini" role="group" aria-label="Image count">
+                    {[1, 2, 3, 4].map((num) => (
+                        <button
+                            key={num}
+                            type="button"
+                            className={`seg-btn ${variationCount === num ? 'active' : ''}`}
+                            onClick={() => onVariationChange(num)}
+                            title={`Generate ${num} image${num > 1 ? 's' : ''}`}
+                        >
+                            ×{num}
+                        </button>
+                    ))}
+                </div>
             </div>
 
             <button
@@ -80,7 +120,7 @@ const ImageGenerator = ({
                 className="generate-btn"
                 disabled={!prompt.trim() || isGenerating}
             >
-                {isGenerating ? 'Dreaming...' : 'Generate Art'}
+                {isGenerating ? 'Generating...' : 'Generate Art'}
             </button>
         </form>
     );

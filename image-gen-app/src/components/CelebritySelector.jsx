@@ -1,39 +1,46 @@
 import React, { useState } from 'react';
-import { celebrityCategories, getCelebritiesByCategory } from '../utils/celebrityHelpers';
+import { celebrities } from '../utils/celebrityHelpers';
+
+// Keep only reliable, high-accuracy stylized/fictional preset categories
+const RELIABLE_CATEGORIES = [
+    { id: 'all', label: 'All' },
+    { id: 'cartoons', label: 'Cartoons & Anime' },
+    { id: 'superheroes', label: 'Superheroes' },
+    { id: 'gaming', label: 'Gaming' },
+];
+
+const RELIABLE_IDS = new Set(['cartoons', 'superheroes', 'gaming']);
 
 const CelebritySelector = ({ onSelect, isGenerating }) => {
     const [selectedCategory, setSelectedCategory] = useState('all');
     const [searchQuery, setSearchQuery] = useState('');
 
-    const filteredCelebrities = getCelebritiesByCategory(selectedCategory)
-        .filter(celeb =>
-            celeb.name.toLowerCase().includes(searchQuery.toLowerCase())
-        );
-
-    const handleCelebrityClick = (celebrity) => {
-        onSelect(celebrity.prompt);
-    };
+    const filteredPresets = celebrities
+        .filter((item) => RELIABLE_IDS.has(item.category))
+        .filter((item) => selectedCategory === 'all' || item.category === selectedCategory)
+        .filter((item) => item.name.toLowerCase().includes(searchQuery.toLowerCase()));
 
     return (
-        <div className="celebrity-selector">
-            <p className="section-label">🌟 Quick Generate - Characters</p>
-            <p className="selector-note">✨ Best results: Cartoons, Superheroes, Gaming</p>
+        <div className="presets-section">
+            <div className="filter-header">
+                <p className="section-label" style={{ marginBottom: 0 }}>Quick Character Presets</p>
+                <span className="preset-count">{filteredPresets.length}</span>
+            </div>
 
-            {/* Search Input */}
             <input
                 type="text"
-                className="celebrity-search"
-                placeholder="Search by name..."
+                className="studio-input"
+                placeholder="Search Spider-Man, Goku, Pikachu..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
             />
 
-            {/* Category Tabs */}
-            <div className="category-tabs">
-                {celebrityCategories.map((cat) => (
+            <div className="director-chips">
+                {RELIABLE_CATEGORIES.map((cat) => (
                     <button
                         key={cat.id}
-                        className={`category-tab ${selectedCategory === cat.id ? 'active' : ''}`}
+                        type="button"
+                        className={`director-chip ${selectedCategory === cat.id ? 'active' : ''}`}
                         onClick={() => setSelectedCategory(cat.id)}
                     >
                         {cat.label}
@@ -41,26 +48,23 @@ const CelebritySelector = ({ onSelect, isGenerating }) => {
                 ))}
             </div>
 
-            {/* Info about asterisk */}
-            <p className="asterisk-note">* = Artistic interpretation (free AI limitation)</p>
-
-            {/* Celebrity Grid */}
-            <div className="celebrity-grid">
-                {filteredCelebrities.map((celeb) => (
+            <div className="presets-grid">
+                {filteredPresets.map((item) => (
                     <button
-                        key={celeb.id}
-                        className="celebrity-chip"
-                        onClick={() => handleCelebrityClick(celeb)}
+                        key={item.id}
+                        type="button"
+                        className="preset-chip"
+                        onClick={() => onSelect(item.prompt)}
                         disabled={isGenerating}
-                        title={`Generate image of ${celeb.name}`}
+                        title={`Generate ${item.name}`}
                     >
-                        {celeb.name}
+                        {item.name}
                     </button>
                 ))}
             </div>
 
-            {filteredCelebrities.length === 0 && (
-                <p className="no-results">No characters found. Try a different search.</p>
+            {filteredPresets.length === 0 && (
+                <p className="empty-hint">No matching presets found.</p>
             )}
         </div>
     );

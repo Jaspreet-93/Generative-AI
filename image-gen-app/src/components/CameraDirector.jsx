@@ -53,7 +53,7 @@ const CameraDirector = ({
     const activeFidelity = FIDELITY_MODES.find((m) => m.id === fidelityId) || FIDELITY_MODES[0];
 
     return (
-        <div className="inline-panel director-panel">
+        <div className="director-panel">
             <div className="filter-header">
                 <div>
                     <p className="section-label" style={{ marginBottom: '0.15rem' }}>

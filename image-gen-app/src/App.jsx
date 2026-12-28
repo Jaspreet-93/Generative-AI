@@ -32,11 +32,19 @@ const GALLERY_STORAGE_KEY = 'dreamcanvas-gallery';
 const MAX_GALLERY_ITEMS = 24;
 
 const PROVIDER_LABELS = {
-  gemini: 'Google Gemini',
-  openai: 'OpenAI DALL-E 3',
-  huggingface: 'HuggingFace RealVisXL',
-  pollinations: 'Pollinations AI (Free)',
+  gemini: 'Gemini',
+  openai: 'DALL-E 3',
+  huggingface: 'RealVisXL',
+  pollinations: 'Pollinations',
 };
+
+const STUDIO_TABS = [
+  { id: 'create', label: 'Create' },
+  { id: 'director', label: 'Director' },
+  { id: 'grade', label: 'Grade' },
+  { id: 'design', label: 'Design' },
+  { id: 'gallery', label: 'Gallery' },
+];
 
 const getStyleLabel = (styleId) => styles.find((s) => s.id === styleId)?.label || styleId;
 
@@ -69,16 +77,29 @@ const blobToDataUrl = (blob) =>
   });
 
 function App() {
-  // Core State
+  // Navigation & Theme
+  const [activeTab, setActiveTab] = useState('create');
+  const [isPanelOpen, setIsPanelOpen] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('dreamcanvas-theme');
+      return saved ? saved === 'dark' : true;
+    } catch {
+      return true;
+    }
+  });
+
+  // Core Generation State
   const [prompt, setPrompt] = useState('');
   const [lastPrompt, setLastPrompt] = useState('');
-  const [imageItems, setImageItems] = useState([]); // [{ url, seed, label }]
+  const [imageItems, setImageItems] = useState([]);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [selectedStyle, setSelectedStyle] = useState('none');
   const [isHighQuality, setIsHighQuality] = useState(false);
   const [selectedRatio, setSelectedRatio] = useState('square');
+  const [variationCount, setVariationCount] = useState(1);
 
   // Camera & Accuracy Director State
   const [shotId, setShotId] = useState('auto');
@@ -89,33 +110,23 @@ function App() {
   const [styleAwareNegative, setStyleAwareNegative] = useState(true);
   const [pollinationsModel, setPollinationsModel] = useState('flux');
 
-  // Studio & Feature State
+  // Engine, Seed, Grading, Overlay & Gallery State
+  const [selectedProvider, setSelectedProvider] = useState('auto');
   const [seedInput, setSeedInput] = useState('');
   const [lastSeed, setLastSeed] = useState(null);
   const [compareUrl, setCompareUrl] = useState(null);
   const [activeGrade, setActiveGrade] = useState('raw');
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [overlay, setOverlay] = useState(DEFAULT_OVERLAY);
+  const [galleryNotice, setGalleryNotice] = useState(null);
   const [gallery, setGallery] = useState(() => {
     const saved = loadJsonStorage(GALLERY_STORAGE_KEY, []);
     return Array.isArray(saved) ? saved : [];
   });
-  const [galleryNotice, setGalleryNotice] = useState(null);
-  const [variationCount, setVariationCount] = useState(1);
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    try {
-      const saved = localStorage.getItem('dreamcanvas-theme');
-      return saved ? saved === 'dark' : true;
-    } catch {
-      return true;
-    }
-  });
-  const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [promptHistory, setPromptHistory] = useState(() => {
     const saved = loadJsonStorage('dreamcanvas-history', []);
     return Array.isArray(saved) ? saved : [];
   });
-  const [isPanelOpen, setIsPanelOpen] = useState(false);
-  const [selectedProvider, setSelectedProvider] = useState('auto');
   const [negativePrompt, setNegativePrompt] = useState(() => {
     try {
       return localStorage.getItem('dreamcanvas-negative-prompt') || DEFAULT_NEGATIVE_PROMPT;
@@ -180,7 +191,6 @@ function App() {
     ]
   );
 
-  // Apply theme
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', isDarkMode ? 'dark' : 'light');
     try {
@@ -190,7 +200,6 @@ function App() {
     }
   }, [isDarkMode]);
 
-  // Persist negative prompt
   useEffect(() => {
     try {
       localStorage.setItem('dreamcanvas-negative-prompt', negativePrompt);
@@ -207,7 +216,7 @@ function App() {
   };
 
   const recordHistory = (basePrompt) => {
-    const newHistory = [basePrompt, ...promptHistory.filter((p) => p !== basePrompt)].slice(0, 10);
+    const newHistory = [basePrompt, ...promptHistory.filter((p) => p !== basePrompt)].slice(0, 8);
     setPromptHistory(newHistory);
     try {
       localStorage.setItem('dreamcanvas-history', JSON.stringify(newHistory));
@@ -217,12 +226,10 @@ function App() {
   };
 
   const runProviderBatch = async (specs) => {
-    // specs: [{ styleId, label, seed, directed }]
     if (activeProvider === 'gemini') {
       if (!configuredProviders.gemini) {
-        throw new Error('Gemini API key is not configured. Add VITE_GEMINI_API_KEY to .env or switch to Auto / Pollinations.');
+        throw new Error('Gemini API key not configured. Add VITE_GEMINI_API_KEY in .env or switch engine.');
       }
-
       const items = [];
       for (const spec of specs) {
         const response = await fetch(
@@ -242,23 +249,17 @@ function App() {
                   ],
                 },
               ],
-              generationConfig: {
-                responseModalities: ['TEXT', 'IMAGE'],
-              },
+              generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
             }),
           }
         );
-
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
           throw new Error(errorData.error?.message || `Gemini API failed (${response.status})`);
         }
-
         const data = await response.json();
-        const candidates = data.candidates || [];
-        for (const candidate of candidates) {
-          const parts = candidate.content?.parts || [];
-          for (const part of parts) {
+        for (const candidate of data.candidates || []) {
+          for (const part of candidate.content?.parts || []) {
             if (part.inlineData) {
               const mimeType = part.inlineData.mimeType || 'image/png';
               items.push({
@@ -271,22 +272,15 @@ function App() {
           }
         }
       }
-
       if (items.length === 0) throw new Error('No image returned from Gemini API.');
       return items;
     }
 
     if (activeProvider === 'openai') {
       if (!configuredProviders.openai) {
-        throw new Error('OpenAI API key is not configured. Add VITE_OPENAI_API_KEY to .env or switch to Auto / Pollinations.');
+        throw new Error('OpenAI API key not configured. Add VITE_OPENAI_API_KEY in .env or switch engine.');
       }
-
-      const sizeMap = {
-        square: '1024x1024',
-        portrait: '1024x1792',
-        landscape: '1792x1024',
-      };
-
+      const sizeMap = { square: '1024x1024', portrait: '1024x1792', landscape: '1792x1024' };
       const items = [];
       for (const spec of specs) {
         const response = await fetch('https://api.openai.com/v1/images/generations', {
@@ -303,35 +297,25 @@ function App() {
             quality: isHighQuality ? 'hd' : 'standard',
           }),
         });
-
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
           throw new Error(errorData.error?.message || `OpenAI API failed (${response.status})`);
         }
-
         const data = await response.json();
         if (data.data?.[0]?.url) {
-          items.push({
-            url: data.data[0].url,
-            seed: null,
-            label: spec.label,
-            styleId: spec.styleId,
-          });
+          items.push({ url: data.data[0].url, seed: null, label: spec.label, styleId: spec.styleId });
         }
       }
-
       if (items.length === 0) throw new Error('No image returned from OpenAI API.');
       return items;
     }
 
     if (activeProvider === 'huggingface') {
       if (!configuredProviders.huggingface) {
-        throw new Error('HuggingFace token is not configured. Add VITE_HF_TOKEN to .env or switch to Auto / Pollinations.');
+        throw new Error('HuggingFace token not configured. Add VITE_HF_TOKEN in .env or switch engine.');
       }
-
       const width = selectedRatio === 'portrait' ? 768 : 1024;
       const height = selectedRatio === 'landscape' ? 768 : 1024;
-
       const items = [];
       for (const spec of specs) {
         const response = await fetch(
@@ -355,36 +339,18 @@ function App() {
             }),
           }
         );
-
         if (!response.ok) {
           const errText = await response.text().catch(() => '');
-          throw new Error(`HuggingFace API Error (${response.status}): ${errText || 'Request failed'}`);
+          throw new Error(`HuggingFace Error (${response.status}): ${errText || 'Request failed'}`);
         }
-
-        const blob = await response.blob();
-        const dataUrl = await blobToDataUrl(blob);
-        items.push({
-          url: dataUrl,
-          seed: spec.seed,
-          label: spec.label,
-          styleId: spec.styleId,
-        });
+        const dataUrl = await blobToDataUrl(await response.blob());
+        items.push({ url: dataUrl, seed: spec.seed, label: spec.label, styleId: spec.styleId });
       }
-
       return items;
     }
 
-    // Default / Free fallback: Pollinations.ai
-    let width = 1024;
-    let height = 1024;
-    if (selectedRatio === 'portrait') {
-      width = 768;
-      height = 1024;
-    } else if (selectedRatio === 'landscape') {
-      width = 1024;
-      height = 768;
-    }
-
+    const width = selectedRatio === 'portrait' ? 768 : 1024;
+    const height = selectedRatio === 'landscape' ? 768 : 1024;
     return specs.map((spec) => {
       const encodedPrompt = encodeURIComponent(spec.directed.positivePrompt);
       const encodedNegative = encodeURIComponent(spec.directed.negativePrompt);
@@ -437,7 +403,7 @@ function App() {
       setImageItems(items);
     } catch (err) {
       console.error(err);
-      setError(err.message || 'Failed to dream up an image. Please try again.');
+      setError(err.message || 'Failed to generate image. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -467,7 +433,7 @@ function App() {
     const specs = STYLE_MATRIX_STYLES.map((styleId) => ({
       styleId,
       label: getStyleLabel(styleId),
-      seed: lockedSeed, // Exact same seed across all 4 styles!
+      seed: lockedSeed,
       model: modelByStyle[styleId] || pollinationsModel,
       directed: buildDirectedPrompt({
         basePrompt,
@@ -554,17 +520,14 @@ function App() {
       localStorage.setItem(GALLERY_STORAGE_KEY, JSON.stringify(nextGallery));
       setGallery(nextGallery);
       setGalleryNotice(null);
-      return true;
     } catch {
-      setGalleryNotice('Browser storage is full — delete older gallery items to save more images.');
-      return false;
+      setGalleryNotice('Browser storage is full — delete older gallery items to save more.');
     }
   };
 
   const handleSaveToGallery = () => {
     if (!currentImageItem) return;
     if (gallery.some((item) => item.url === currentImageItem.url)) return;
-
     const entry = {
       id: `${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       url: currentImageItem.url,
@@ -586,23 +549,7 @@ function App() {
     setSelectedRatio(item.ratio || 'square');
     setImageItems([{ url: item.url, seed: item.seed ?? null, label: getStyleLabel(item.style) }]);
     setSelectedImageIndex(0);
-    if (item.seed !== null && item.seed !== undefined) {
-      setLastSeed(item.seed);
-    }
-  };
-
-  const handleDeleteGalleryItem = (id) => {
-    persistGallery(gallery.filter((item) => item.id !== id));
-  };
-
-  const handleClearGallery = () => {
-    persistGallery([]);
-  };
-
-  const handleLockSeed = (seed) => {
-    setSeedInput(String(seed));
-    setLastSeed(seed);
-    setIsPanelOpen(true);
+    if (item.seed !== null && item.seed !== undefined) setLastSeed(item.seed);
   };
 
   const currentImageItem = imageItems[selectedImageIndex] || null;
@@ -610,49 +557,52 @@ function App() {
   const isCurrentSaved = Boolean(
     currentImageUrl && gallery.some((item) => item.url === currentImageUrl)
   );
-  const filterStyle = {
-    filter: buildFilterString(filters),
-  };
+  const filterStyle = { filter: buildFilterString(filters) };
 
   return (
-    <>
-      <header className="app-header">
-        <div className="header-content">
-          <div className="header-brand">
-            <h1 className="app-title">DreamCanvas</h1>
-            <p className="app-subtitle">Precision AI Image Studio — Not Just a Chat Box</p>
-            <div className="badge-row">
-              <span className="provider-badge" title="Active AI generation provider">
-                Engine: {PROVIDER_LABELS[activeProvider]}
-              </span>
-              <span className="provider-badge fidelity-pill">
-                {fidelityId === 'strict' ? 'Exact Prompt Mode' : fidelityId === 'balanced' ? 'Balanced Fidelity' : 'Creative Boost'}
-              </span>
-            </div>
+    <div className="studio-shell">
+      {/* Compact Top Bar */}
+      <header className="studio-topbar">
+        <div className="brand-group">
+          <div className="brand-mark" aria-hidden="true">◆</div>
+          <div>
+            <h1 className="brand-title">DreamCanvas</h1>
+            <span className="brand-tag">AI Image Studio</span>
           </div>
-          <div className="header-actions">
-            <button
-              className="header-btn"
-              onClick={() => setIsPanelOpen(true)}
-              title="Open Studio Controls"
-            >
-              Controls
-            </button>
-            <button
-              className="theme-toggle"
-              onClick={() => setIsDarkMode(!isDarkMode)}
-              title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              aria-label="Toggle Theme"
-            >
-              {isDarkMode ? '☀️' : '🌙'}
-            </button>
-          </div>
+        </div>
+
+        <div className="topbar-status">
+          <span className="status-pill">{PROVIDER_LABELS[activeProvider]}</span>
+          <span className="status-pill accent">
+            {fidelityId === 'strict' ? 'Exact Mode' : fidelityId === 'balanced' ? 'Balanced' : 'Boost'}
+          </span>
+        </div>
+
+        <div className="header-actions">
+          <button
+            type="button"
+            className="header-btn"
+            onClick={() => setIsPanelOpen(true)}
+            title="Engine, Seed & Negative Prompt Settings"
+          >
+            ⚙ Settings
+          </button>
+          <button
+            type="button"
+            className="theme-toggle"
+            onClick={() => setIsDarkMode(!isDarkMode)}
+            title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            aria-label="Toggle Theme"
+          >
+            {isDarkMode ? '☀️' : '🌙'}
+          </button>
         </div>
       </header>
 
-      <main className="main-layout">
-        {/* Left Side: Image Display, Variations, Color Grading & Gallery */}
-        <section className="image-section">
+      {/* Main Two-Column Studio Workspace */}
+      <main className="studio-workspace">
+        {/* Left: Sticky Canvas Stage */}
+        <section className="canvas-stage">
           <ImageDisplay
             imageUrl={currentImageUrl}
             imageLabel={currentImageItem?.label || null}
@@ -663,7 +613,11 @@ function App() {
             overlay={overlay}
             onRetry={lastPrompt ? () => generateImage(lastPrompt) : undefined}
             activeSeed={currentImageItem?.seed ?? null}
-            onLockSeed={handleLockSeed}
+            onLockSeed={(seed) => {
+              setSeedInput(String(seed));
+              setLastSeed(seed);
+              setIsPanelOpen(true);
+            }}
             onSaveToGallery={handleSaveToGallery}
             isSaved={isCurrentSaved}
             compareUrl={compareUrl}
@@ -671,12 +625,12 @@ function App() {
             onClearCompare={() => setCompareUrl(null)}
           />
 
-          {/* Variation / Style Matrix Thumbnails */}
           {imageItems.length > 1 && (
             <div className="variation-thumbnails">
               {imageItems.map((item, index) => (
                 <button
                   key={`${item.url}-${index}`}
+                  type="button"
                   className={`thumbnail ${index === selectedImageIndex ? 'active' : ''}`}
                   onClick={() => setSelectedImageIndex(index)}
                   title={`${item.label || `Variation ${index + 1}`}${item.seed !== null ? ` (Seed ${item.seed})` : ''}`}
@@ -687,269 +641,205 @@ function App() {
               ))}
             </div>
           )}
-
-          {/* Color Grading & Image Filters */}
-          {currentImageUrl && !isLoading && (
-            <div className="inline-panel filters-panel">
-              <div className="filter-header">
-                <p className="section-label" style={{ marginBottom: 0 }}>Color Grading &amp; Filters</p>
-                <button className="reset-btn" onClick={resetFilters}>Reset</button>
-              </div>
-
-              <div className="grade-chips">
-                {COLOR_GRADES.map((grade) => (
-                  <button
-                    key={grade.id}
-                    type="button"
-                    className={`director-chip ${activeGrade === grade.id ? 'active' : ''}`}
-                    onClick={() => applyColorGrade(grade.id)}
-                  >
-                    {grade.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="filter-slider">
-                <label>Brightness: {filters.brightness}%</label>
-                <input
-                  type="range"
-                  min="50"
-                  max="150"
-                  value={filters.brightness}
-                  onChange={(e) => updateFilterSlider('brightness', e.target.value)}
-                />
-              </div>
-              <div className="filter-slider">
-                <label>Contrast: {filters.contrast}%</label>
-                <input
-                  type="range"
-                  min="50"
-                  max="150"
-                  value={filters.contrast}
-                  onChange={(e) => updateFilterSlider('contrast', e.target.value)}
-                />
-              </div>
-              <div className="filter-slider">
-                <label>Saturation: {filters.saturation}%</label>
-                <input
-                  type="range"
-                  min="0"
-                  max="200"
-                  value={filters.saturation}
-                  onChange={(e) => updateFilterSlider('saturation', e.target.value)}
-                />
-              </div>
-              <div className="filter-slider">
-                <label>Warmth / Cool: {filters.warmth > 0 ? `+${filters.warmth}` : filters.warmth}</label>
-                <input
-                  type="range"
-                  min="-40"
-                  max="40"
-                  value={filters.warmth}
-                  onChange={(e) => updateFilterSlider('warmth', e.target.value)}
-                />
-              </div>
-              <div className="filter-slider">
-                <label>Vignette: {filters.vignette}%</label>
-                <input
-                  type="range"
-                  min="0"
-                  max="70"
-                  value={filters.vignette}
-                  onChange={(e) => updateFilterSlider('vignette', e.target.value)}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Saved Gallery */}
-          <Gallery
-            items={gallery}
-            onRestore={handleRestoreGalleryItem}
-            onDelete={handleDeleteGalleryItem}
-            onClear={handleClearGallery}
-            notice={galleryNotice}
-          />
         </section>
 
-        {/* Right Side: Studio Controls */}
-        <section className="controls-section">
-          {/* Prompt Input */}
-          <ImageGenerator
-            prompt={prompt}
-            onPromptChange={setPrompt}
-            onGenerate={generateImage}
-            isGenerating={isLoading}
-            selectedStyle={selectedStyle}
-          />
-
-          {/* Live Prompt Accuracy Score & Conflict Debugger */}
-          <PromptDebugger
-            prompt={prompt}
-            onPromptChange={setPrompt}
-            selectedStyle={selectedStyle}
-            shotId={shotId}
-            onShotChange={setShotId}
-            lensId={lensId}
-            lightingId={lightingId}
-            onLightingChange={setLightingId}
-            moodId={moodId}
-          />
-
-          {/* Typography & Social Mockup Studio */}
-          <MockupStudio
-            overlay={overlay}
-            onChange={setOverlay}
-            onReset={() => setOverlay(DEFAULT_OVERLAY)}
-          />
-
-          {/* Image-to-Style DNA Extractor */}
-          <StyleDNA onApplyDNA={handleApplyStyleDNA} />
-
-          {/* Camera & Accuracy Director */}
-          <CameraDirector
-            shotId={shotId}
-            onShotChange={setShotId}
-            lensId={lensId}
-            onLensChange={setLensId}
-            lightingId={lightingId}
-            onLightingChange={setLightingId}
-            moodId={moodId}
-            onMoodChange={setMoodId}
-            fidelityId={fidelityId}
-            onFidelityChange={setFidelityId}
-            styleAwareNegative={styleAwareNegative}
-            onStyleAwareNegativeChange={setStyleAwareNegative}
-            pollinationsModel={pollinationsModel}
-            onPollinationsModelChange={setPollinationsModel}
-            activeProvider={activeProvider}
-            blueprint={liveBlueprint}
-            onRunStyleMatrix={runStyleMatrix}
-            canRunMatrix={Boolean((prompt || lastPrompt).trim())}
-            isGenerating={isLoading}
-            onResetDirection={resetDirection}
-          />
-
-          {/* Style Selector */}
-          <div className="inline-panel">
-            <StyleSelector selectedStyle={selectedStyle} onSelect={setSelectedStyle} />
-          </div>
-
-          {/* Prompt History */}
-          {promptHistory.length > 0 && (
-            <div className="inline-panel">
-              <div className="filter-header">
-                <p className="section-label" style={{ marginBottom: 0 }}>Recent Prompts</p>
-                <button className="reset-btn" onClick={clearHistory}>Clear</button>
-              </div>
-              <div className="prompt-history">
-                {promptHistory.slice(0, 5).map((historyPrompt, index) => (
-                  <button
-                    key={`${historyPrompt}-${index}`}
-                    className="history-item"
-                    onClick={() => generateImage(historyPrompt)}
-                    disabled={isLoading}
-                    title={historyPrompt}
-                  >
-                    {historyPrompt.length > 60
-                      ? historyPrompt.substring(0, 60) + '...'
-                      : historyPrompt}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Celebrity Quick Generate */}
-          <div className="inline-panel celebrity-panel">
-            <CelebritySelector onSelect={generateImage} isGenerating={isLoading} />
-          </div>
-
-          {/* Variation Count */}
-          <div className="inline-panel">
-            <p className="section-label">Variations: {variationCount}</p>
-            <input
-              type="range"
-              min="1"
-              max="4"
-              value={variationCount}
-              onChange={(e) => setVariationCount(parseInt(e.target.value, 10))}
-              className="variation-slider"
+        {/* Right: Clean Tabbed Inspector Dock */}
+        <aside className="inspector-dock" aria-label="Studio Inspector">
+          {/* Always-Accessible Composer */}
+          <div className="dock-composer">
+            <ImageGenerator
+              prompt={prompt}
+              onPromptChange={setPrompt}
+              onGenerate={generateImage}
+              isGenerating={isLoading}
+              selectedStyle={selectedStyle}
+              selectedRatio={selectedRatio}
+              onRatioChange={setSelectedRatio}
+              variationCount={variationCount}
+              onVariationChange={setVariationCount}
+              isHighQuality={isHighQuality}
+              onQualityChange={setIsHighQuality}
             />
-            <div className="variation-labels">
-              <span>1</span><span>2</span><span>3</span><span>4</span>
-            </div>
+            <PromptDebugger
+              prompt={prompt}
+              onPromptChange={setPrompt}
+              selectedStyle={selectedStyle}
+              shotId={shotId}
+              onShotChange={setShotId}
+              lensId={lensId}
+              lightingId={lightingId}
+              onLightingChange={setLightingId}
+              moodId={moodId}
+            />
           </div>
 
-          {/* Aspect Ratio */}
-          <div className="inline-panel">
-            <p className="section-label">Aspect Ratio</p>
-            <div className="ratio-grid">
+          {/* Tab Navigation Bar */}
+          <nav className="studio-tabs" role="tablist" aria-label="Inspector Sections">
+            {STUDIO_TABS.map((tab) => (
               <button
-                className={`ratio-btn ${selectedRatio === 'square' ? 'active' : ''}`}
-                onClick={() => setSelectedRatio('square')}
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                className={`studio-tab ${activeTab === tab.id ? 'active' : ''}`}
+                onClick={() => setActiveTab(tab.id)}
               >
-                <div className="ratio-icon square"></div>
-                <span>Square</span>
+                {tab.id === 'gallery' && gallery.length > 0
+                  ? `${tab.label} (${gallery.length})`
+                  : tab.label}
               </button>
-              <button
-                className={`ratio-btn ${selectedRatio === 'portrait' ? 'active' : ''}`}
-                onClick={() => setSelectedRatio('portrait')}
-              >
-                <div className="ratio-icon portrait"></div>
-                <span>Portrait</span>
-              </button>
-              <button
-                className={`ratio-btn ${selectedRatio === 'landscape' ? 'active' : ''}`}
-                onClick={() => setSelectedRatio('landscape')}
-              >
-                <div className="ratio-icon landscape"></div>
-                <span>Landscape</span>
-              </button>
-            </div>
-          </div>
+            ))}
+          </nav>
 
-          {/* Quality Toggle */}
-          <div className="inline-panel">
-            <label className="toggle-container">
-              <span className="toggle-label">
-                <span className="toggle-title">High Quality</span>
-                <span className="toggle-desc">Adds fine-detail cues &amp; higher inference steps</span>
-              </span>
-              <input
-                type="checkbox"
-                className="toggle-checkbox"
-                checked={isHighQuality}
-                onChange={(e) => setIsHighQuality(e.target.checked)}
+          {/* Active Tab Panel (Clean, Zero Endless Scroll) */}
+          <div className="dock-panel" role="tabpanel">
+            {activeTab === 'create' && (
+              <div className="tab-stack">
+                <StyleSelector selectedStyle={selectedStyle} onSelect={setSelectedStyle} />
+
+                <button
+                  type="button"
+                  className="matrix-btn full-width"
+                  onClick={runStyleMatrix}
+                  disabled={!(prompt || lastPrompt).trim() || isLoading}
+                  title="Compare Photorealistic, Anime, Cyberpunk & Oil Painting using the same seed"
+                >
+                  🧪 Run 4-Style Matrix (Same Seed)
+                </button>
+
+                {promptHistory.length > 0 && (
+                  <div className="tab-subpanel">
+                    <div className="filter-header">
+                      <p className="section-label" style={{ marginBottom: 0 }}>Recent Prompts</p>
+                      <button type="button" className="reset-btn" onClick={clearHistory}>
+                        Clear
+                      </button>
+                    </div>
+                    <div className="prompt-history">
+                      {promptHistory.slice(0, 5).map((historyPrompt, index) => (
+                        <button
+                          key={`${historyPrompt}-${index}`}
+                          type="button"
+                          className="history-item"
+                          onClick={() => generateImage(historyPrompt)}
+                          disabled={isLoading}
+                          title={historyPrompt}
+                        >
+                          {historyPrompt.length > 52
+                            ? historyPrompt.substring(0, 52) + '...'
+                            : historyPrompt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="divider"></div>
+                <CelebritySelector onSelect={generateImage} isGenerating={isLoading} />
+              </div>
+            )}
+
+            {activeTab === 'director' && (
+              <CameraDirector
+                shotId={shotId}
+                onShotChange={setShotId}
+                lensId={lensId}
+                onLensChange={setLensId}
+                lightingId={lightingId}
+                onLightingChange={setLightingId}
+                moodId={moodId}
+                onMoodChange={setMoodId}
+                fidelityId={fidelityId}
+                onFidelityChange={setFidelityId}
+                styleAwareNegative={styleAwareNegative}
+                onStyleAwareNegativeChange={setStyleAwareNegative}
+                pollinationsModel={pollinationsModel}
+                onPollinationsModelChange={setPollinationsModel}
+                activeProvider={activeProvider}
+                blueprint={liveBlueprint}
+                onRunStyleMatrix={runStyleMatrix}
+                canRunMatrix={Boolean((prompt || lastPrompt).trim())}
+                isGenerating={isLoading}
+                onResetDirection={resetDirection}
               />
-              <span className="toggle-switch"></span>
-            </label>
-          </div>
-        </section>
-      </main>
+            )}
 
-      {/* Floating Studio Controls Button */}
-      <button
-        className="settings-fab"
-        onClick={() => setIsPanelOpen(true)}
-        title="Open Studio Controls"
-        aria-label="Open Studio Controls"
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="3"></circle>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-        </svg>
-      </button>
+            {activeTab === 'grade' && (
+              <div className="tab-stack">
+                <div className="tab-subpanel">
+                  <div className="filter-header">
+                    <p className="section-label" style={{ marginBottom: 0 }}>Color Grades</p>
+                    <button type="button" className="reset-btn" onClick={resetFilters}>
+                      Reset
+                    </button>
+                  </div>
+
+                  <div className="grade-chips">
+                    {COLOR_GRADES.map((grade) => (
+                      <button
+                        key={grade.id}
+                        type="button"
+                        className={`director-chip ${activeGrade === grade.id ? 'active' : ''}`}
+                        onClick={() => applyColorGrade(grade.id)}
+                      >
+                        {grade.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="sliders-stack">
+                    <div className="filter-slider">
+                      <label>Brightness <span>{filters.brightness}%</span></label>
+                      <input type="range" min="50" max="150" value={filters.brightness} onChange={(e) => updateFilterSlider('brightness', e.target.value)} />
+                    </div>
+                    <div className="filter-slider">
+                      <label>Contrast <span>{filters.contrast}%</span></label>
+                      <input type="range" min="50" max="150" value={filters.contrast} onChange={(e) => updateFilterSlider('contrast', e.target.value)} />
+                    </div>
+                    <div className="filter-slider">
+                      <label>Saturation <span>{filters.saturation}%</span></label>
+                      <input type="range" min="0" max="200" value={filters.saturation} onChange={(e) => updateFilterSlider('saturation', e.target.value)} />
+                    </div>
+                    <div className="filter-slider">
+                      <label>Warmth / Cool <span>{filters.warmth > 0 ? `+${filters.warmth}` : filters.warmth}</span></label>
+                      <input type="range" min="-40" max="40" value={filters.warmth} onChange={(e) => updateFilterSlider('warmth', e.target.value)} />
+                    </div>
+                    <div className="filter-slider">
+                      <label>Vignette <span>{filters.vignette}%</span></label>
+                      <input type="range" min="0" max="70" value={filters.vignette} onChange={(e) => updateFilterSlider('vignette', e.target.value)} />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="divider"></div>
+                <StyleDNA onApplyDNA={handleApplyStyleDNA} />
+              </div>
+            )}
+
+            {activeTab === 'design' && (
+              <MockupStudio
+                overlay={overlay}
+                onChange={setOverlay}
+                onReset={() => setOverlay(DEFAULT_OVERLAY)}
+              />
+            )}
+
+            {activeTab === 'gallery' && (
+              <Gallery
+                items={gallery}
+                onRestore={handleRestoreGalleryItem}
+                onDelete={(id) => persistGallery(gallery.filter((item) => item.id !== id))}
+                onClear={() => persistGallery([])}
+                notice={galleryNotice}
+              />
+            )}
+          </div>
+        </aside>
+      </main>
 
       <ControlPanel
         isOpen={isPanelOpen}
         onClose={() => setIsPanelOpen(false)}
-        selectedStyle={selectedStyle}
-        onStyleSelect={setSelectedStyle}
-        isHighQuality={isHighQuality}
-        onQualityChange={setIsHighQuality}
-        selectedRatio={selectedRatio}
-        onRatioChange={setSelectedRatio}
         selectedProvider={selectedProvider}
         onProviderChange={setSelectedProvider}
         configuredProviders={configuredProviders}
@@ -960,7 +850,7 @@ function App() {
         onSeedInputChange={setSeedInput}
         lastSeed={lastSeed}
       />
-    </>
+    </div>
   );
 }
 

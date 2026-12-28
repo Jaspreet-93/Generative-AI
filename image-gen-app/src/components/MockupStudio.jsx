@@ -7,7 +7,7 @@ const MockupStudio = ({ overlay, onChange, onReset }) => {
     const update = (patch) => onChange({ ...overlay, ...patch });
 
     return (
-        <div className="inline-panel mockup-panel">
+        <div className="mockup-panel">
             <div className="filter-header">
                 <div>
                     <p className="section-label" style={{ marginBottom: '0.15rem' }}>

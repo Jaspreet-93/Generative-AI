@@ -158,7 +158,7 @@ const StyleDNA = ({ onApplyDNA }) => {
     };
 
     return (
-        <div className="inline-panel dna-panel">
+        <div className="dna-panel">
             <div className="filter-header">
                 <div>
                     <p className="section-label" style={{ marginBottom: '0.15rem' }}>

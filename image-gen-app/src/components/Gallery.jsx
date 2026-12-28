@@ -1,12 +1,8 @@
 import React from 'react';
 
 const Gallery = ({ items, onRestore, onDelete, onClear, notice }) => {
-    if (items.length === 0 && !notice) {
-        return null;
-    }
-
     return (
-        <div className="inline-panel gallery-panel">
+        <div className="gallery-tab-body">
             <div className="filter-header">
                 <p className="section-label" style={{ marginBottom: 0 }}>
                     Saved Gallery ({items.length})
@@ -20,7 +16,14 @@ const Gallery = ({ items, onRestore, onDelete, onClear, notice }) => {
 
             {notice && <p className="gallery-notice">{notice}</p>}
 
-            {items.length > 0 && (
+            {items.length === 0 ? (
+                <div className="empty-state-box">
+                    <p className="empty-state-title">No saved artworks yet</p>
+                    <p className="empty-hint">
+                        Generate an image and click <strong>Save</strong> under the canvas to keep it here.
+                    </p>
+                </div>
+            ) : (
                 <div className="gallery-grid">
                     {items.map((item) => (
                         <div key={item.id} className="gallery-card">
@@ -34,8 +37,8 @@ const Gallery = ({ items, onRestore, onDelete, onClear, notice }) => {
                             </button>
                             <div className="gallery-card-footer">
                                 <span className="gallery-caption" title={item.prompt}>
-                                    {item.prompt.length > 26
-                                        ? `${item.prompt.substring(0, 26)}...`
+                                    {item.prompt.length > 22
+                                        ? `${item.prompt.substring(0, 22)}...`
                                         : item.prompt}
                                 </span>
                                 <button
