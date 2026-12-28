@@ -24,6 +24,9 @@ const ControlPanel = ({
     negativePrompt,
     onNegativePromptChange,
     onResetNegativePrompt,
+    seedInput,
+    onSeedInputChange,
+    lastSeed,
 }) => {
     return (
         <>
@@ -92,6 +95,47 @@ const ControlPanel = ({
                             value={negativePrompt}
                             onChange={(e) => onNegativePromptChange(e.target.value)}
                         />
+                    </div>
+
+                    <div className="divider"></div>
+
+                    {/* Seed Control */}
+                    <div className="panel-section">
+                        <div className="filter-header">
+                            <p className="section-label" style={{ marginBottom: 0 }}>Seed Control</p>
+                            <div className="seed-quick-btns">
+                                {lastSeed !== null && (
+                                    <button
+                                        type="button"
+                                        className="reset-btn"
+                                        onClick={() => onSeedInputChange(String(lastSeed))}
+                                        title="Reuse last generated seed"
+                                    >
+                                        Reuse Last
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    className="reset-btn"
+                                    onClick={() => onSeedInputChange('')}
+                                    title="Use a random seed each generation"
+                                >
+                                    Random
+                                </button>
+                            </div>
+                        </div>
+                        <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            className="celebrity-search seed-input"
+                            placeholder="Leave blank for random seed"
+                            value={seedInput}
+                            onChange={(e) => onSeedInputChange(e.target.value)}
+                        />
+                        <p className="asterisk-note" style={{ marginBottom: 0 }}>
+                            Set a fixed number to reproduce results (Pollinations AI &amp; HuggingFace).
+                        </p>
                     </div>
 
                     <div className="divider"></div>

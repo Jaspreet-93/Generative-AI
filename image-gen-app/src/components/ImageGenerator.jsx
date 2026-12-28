@@ -1,11 +1,28 @@
 import React from 'react';
+import { enhancePrompt, getRandomPrompt } from '../utils/promptEnhancer';
 
-const ImageGenerator = ({ prompt, onPromptChange, onGenerate, isGenerating }) => {
+const ImageGenerator = ({
+    prompt,
+    onPromptChange,
+    onGenerate,
+    isGenerating,
+    selectedStyle = 'none',
+}) => {
     const handleSubmit = (e) => {
         e.preventDefault();
         if (prompt.trim() && !isGenerating) {
             onGenerate(prompt.trim());
         }
+    };
+
+    const handleEnhance = () => {
+        if (!prompt.trim() || isGenerating) return;
+        onPromptChange(enhancePrompt(prompt, selectedStyle));
+    };
+
+    const handleSurprise = () => {
+        if (isGenerating) return;
+        onPromptChange(getRandomPrompt(prompt));
     };
 
     return (
@@ -36,6 +53,28 @@ const ImageGenerator = ({ prompt, onPromptChange, onGenerate, isGenerating }) =>
                     </button>
                 )}
             </div>
+
+            <div className="prompt-tools">
+                <button
+                    type="button"
+                    className="tool-chip"
+                    onClick={handleEnhance}
+                    disabled={!prompt.trim() || isGenerating}
+                    title="Enrich your prompt with style-aware details"
+                >
+                    ✨ Enhance Prompt
+                </button>
+                <button
+                    type="button"
+                    className="tool-chip"
+                    onClick={handleSurprise}
+                    disabled={isGenerating}
+                    title="Fill with a random creative prompt"
+                >
+                    🎲 Surprise Me
+                </button>
+            </div>
+
             <button
                 type="submit"
                 className="generate-btn"

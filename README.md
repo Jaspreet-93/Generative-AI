@@ -11,12 +11,14 @@ Generative-AI/
 ├── image-gen-app/              # Main DreamCanvas web app (React + Vite)
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── ImageGenerator.jsx      # Controlled prompt input (Enter to submit, clear button)
-│   │   │   ├── ImageDisplay.jsx        # Loading/error/retry states, filtered export, Open Full
+│   │   │   ├── ImageGenerator.jsx      # Controlled prompt input, Enhance Prompt & Surprise Me
+│   │   │   ├── ImageDisplay.jsx        # Loading/error/retry, PNG/JPG/WEBP export, Copy, Save, Seed
+│   │   │   ├── Gallery.jsx             # Saved Gallery with restore, delete & clear actions
 │   │   │   ├── StyleSelector.jsx       # Art style presets (including Photorealistic)
 │   │   │   ├── CelebritySelector.jsx   # Searchable quick-generate character presets
-│   │   │   └── ControlPanel.jsx        # Slide-out Studio Controls drawer
+│   │   │   └── ControlPanel.jsx        # Slide-out Studio Controls drawer (incl. Seed Control)
 │   │   ├── utils/
+│   │   │   ├── promptEnhancer.js       # Style-aware prompt enhancer & random prompt ideas
 │   │   │   ├── styleHelpers.js         # Style prompt templates
 │   │   │   └── celebrityHelpers.js     # 14 categories of character presets
 │   │   ├── App.jsx                     # Multi-provider orchestration & state
@@ -46,7 +48,10 @@ Generative-AI/
 - **Art Styles**: `No Style`, `Photorealistic`, `Cyberpunk`, `Anime`, `3D Render`, `Watercolor`, `Oil Painting`.
 - **Quick Generate Characters**: Search and filter presets across 14 categories (Cartoons, Superheroes, Gaming, Bollywood, Hollywood, TV Stars, Musicians, K-Pop, Cricket, Football, Basketball, Tennis, WWE).
 - **Variations (1–4)**: Generate multiple variations with an interactive thumbnail switcher.
-- **Live Image Filters & Filtered Export**: Adjust **Brightness**, **Contrast**, and **Saturation** in real time; downloads preserve active filter adjustments via offscreen canvas rendering.
+- **Prompt Enhancer & Surprise Me**: One-click style-aware prompt enrichment and curated random prompt generator.
+- **Seed Control**: Fixed numeric seed input (`Reuse Last` / `Random`) in Studio Controls and clickable **Seed badges** under generated images for reproducible outputs on Pollinations AI & HuggingFace.
+- **Live Image Filters & Multi-Format Export**: Adjust **Brightness**, **Contrast**, and **Saturation** in real time; export as **`PNG`**, **`JPG`**, or **`WEBP`** with active filters applied via canvas rendering. Includes **Copy** (image/link clipboard support), **Save**, and **Open** actions.
+- **Saved Gallery**: Store up to 24 favorite images with metadata (prompt, style, ratio, seed) in `localStorage`. Click any thumbnail to restore it into the viewer, delete individual entries, or clear the gallery.
 - **Image Viewer Reliability**: Displays a loading spinner until remote images finish rendering, handles errors with a **Retry** button, uses `object-fit: contain` to prevent cropping, and safely opens base64 data URLs in a new tab via Blob URLs.
 - **Prompt History**: Safely persisted in `localStorage` with one-click re-generation and a **Clear** button.
 - **Dark & Light Themes**: Full theme toggle with accessible contrast across all controls and drawers.

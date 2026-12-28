@@ -8,7 +8,10 @@ AI image generation web application built with **React** and **Vite**.
 - **Studio Controls Drawer**: Switch AI providers, inspect key readiness, edit/reset the **Negative Prompt**, toggle **High Quality**, choose **Aspect Ratio**, and pick **Art Styles**.
 - **Character Quick Generate**: Searchable presets across 14 categories.
 - **Variations (1–4)**: Generate and switch between multiple variations.
-- **Live Image Filters**: Real-time Brightness, Contrast, and Saturation sliders, preserved when downloading via canvas export.
+- **Prompt Enhancer & Surprise Me**: One-click style-aware prompt enrichment and random prompt ideas.
+- **Seed Control**: Lock or randomize generation seeds (`Reuse Last` / `Random`) in Studio Controls, or click the generated image's Seed badge to reuse it.
+- **Live Image Filters & Export Formats**: Real-time Brightness, Contrast, and Saturation sliders, preserved when exporting as **`PNG`**, **`JPG`**, or **`WEBP`** via canvas rendering, plus **Copy**, **Save**, and **Open** actions.
+- **Saved Gallery**: Save up to 24 images (with prompt, style, ratio, and seed) in `localStorage`, restore any item with one click, delete items, or clear all.
 - **Reliable Viewer**: Remote image load tracking, error fallback with Retry, `object-fit: contain`, and Blob-safe **Open Full** for base64 images.
 - **Prompt History & Themes**: Persistent `localStorage` prompt history (with Clear button) and high-contrast **Dark / Light** mode toggle.
 

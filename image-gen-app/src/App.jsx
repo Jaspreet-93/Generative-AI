@@ -4,12 +4,15 @@ import ImageDisplay from './components/ImageDisplay';
 import StyleSelector from './components/StyleSelector';
 import CelebritySelector from './components/CelebritySelector';
 import ControlPanel from './components/ControlPanel';
+import Gallery from './components/Gallery';
 import { getStylePrompt } from './utils/styleHelpers';
 
 const DEFAULT_NEGATIVE_PROMPT =
   'blurry, low quality, pixelated, ugly, deformed, disfigured, bad anatomy, bad proportions, extra limbs, cloned face, malformed, mutated, watermark, text, signature, cropped, worst quality, low resolution, amateur';
 
 const DEFAULT_FILTERS = { brightness: 100, contrast: 100, saturation: 100 };
+const GALLERY_STORAGE_KEY = 'dreamcanvas-gallery';
+const MAX_GALLERY_ITEMS = 24;
 
 const PROVIDER_LABELS = {
   gemini: 'Google Gemini',
@@ -50,7 +53,7 @@ function App() {
   // Core State
   const [prompt, setPrompt] = useState('');
   const [lastPrompt, setLastPrompt] = useState('');
-  const [imageUrls, setImageUrls] = useState([]);
+  const [imageItems, setImageItems] = useState([]); // [{ url, seed }]
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -59,6 +62,13 @@ function App() {
   const [selectedRatio, setSelectedRatio] = useState('square');
 
   // Studio & Feature State
+  const [seedInput, setSeedInput] = useState('');
+  const [lastSeed, setLastSeed] = useState(null);
+  const [gallery, setGallery] = useState(() => {
+    const saved = loadJsonStorage(GALLERY_STORAGE_KEY, []);
+    return Array.isArray(saved) ? saved : [];
+  });
+  const [galleryNotice, setGalleryNotice] = useState(null);
   const [variationCount, setVariationCount] = useState(1);
   const [isDarkMode, setIsDarkMode] = useState(() => {
     try {
@@ -137,8 +147,15 @@ function App() {
     setLastPrompt(basePrompt);
     setIsLoading(true);
     setError(null);
-    setImageUrls([]);
+    setImageItems([]);
     setSelectedImageIndex(0);
+
+    const parsedSeed = seedInput.trim() === '' ? null : Number.parseInt(seedInput, 10);
+    const baseSeed =
+      parsedSeed !== null && Number.isFinite(parsedSeed) && parsedSeed >= 0
+        ? parsedSeed
+        : Math.floor(Math.random() * 1000000);
+    setLastSeed(baseSeed);
 
     // Save to prompt history
     const newHistory = [basePrompt, ...promptHistory.filter((p) => p !== basePrompt)].slice(0, 10);
@@ -211,7 +228,7 @@ function App() {
         if (urls.length === 0) {
           throw new Error('No image returned from Gemini API.');
         }
-        setImageUrls(urls);
+        setImageItems(urls.map((url) => ({ url, seed: null })));
         return;
       }
 
@@ -257,7 +274,7 @@ function App() {
         if (urls.length === 0) {
           throw new Error('No image returned from OpenAI API.');
         }
-        setImageUrls(urls);
+        setImageItems(urls.map((url) => ({ url, seed: null })));
         return;
       }
 
@@ -273,8 +290,9 @@ function App() {
             ? `(photorealistic:1.4), raw photo of ${basePrompt}, detailed skin texture, 8k uhd, dslr, sharp focus`
             : fullPrompt;
 
-        const urls = [];
+        const items = [];
         for (let i = 0; i < variationCount; i++) {
+          const seed = baseSeed + i;
           const response = await fetch(
             'https://router.huggingface.co/hf-inference/models/SG161222/RealVisXL_V4.0',
             {
@@ -291,7 +309,7 @@ function App() {
                   guidance_scale: 7.5,
                   width,
                   height,
-                  seed: Date.now() + i * 1000,
+                  seed,
                 },
               }),
             }
@@ -304,10 +322,10 @@ function App() {
 
           const blob = await response.blob();
           const dataUrl = await blobToDataUrl(blob);
-          urls.push(dataUrl);
+          items.push({ url: dataUrl, seed });
         }
 
-        setImageUrls(urls);
+        setImageItems(items);
         return;
       }
 
@@ -334,16 +352,16 @@ function App() {
       const encodedPrompt = encodeURIComponent(enhancedPrompt);
       const encodedNegative = encodeURIComponent(trimmedNegative);
 
-      const urls = [];
-      const baseSeed = Math.floor(Math.random() * 1000000);
+      const items = [];
       for (let i = 0; i < variationCount; i++) {
-        const seed = baseSeed + i * 1000;
-        urls.push(
-          `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}&nologo=true&seed=${seed}&model=flux&negative_prompt=${encodedNegative}&enhance=true`
-        );
+        const seed = baseSeed + i;
+        items.push({
+          url: `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}&nologo=true&seed=${seed}&model=flux&negative_prompt=${encodedNegative}&enhance=true`,
+          seed,
+        });
       }
 
-      setImageUrls(urls);
+      setImageItems(items);
     } catch (err) {
       console.error(err);
       setError(err.message || 'Failed to dream up an image. Please try again.');
@@ -365,7 +383,68 @@ function App() {
     setFilters(DEFAULT_FILTERS);
   };
 
-  const currentImageUrl = imageUrls[selectedImageIndex] || null;
+  const persistGallery = (nextGallery) => {
+    try {
+      localStorage.setItem(GALLERY_STORAGE_KEY, JSON.stringify(nextGallery));
+      setGallery(nextGallery);
+      setGalleryNotice(null);
+      return true;
+    } catch {
+      setGalleryNotice('Browser storage is full — delete older gallery items to save more images.');
+      return false;
+    }
+  };
+
+  const handleSaveToGallery = () => {
+    if (!currentImageItem) return;
+    if (gallery.some((item) => item.url === currentImageItem.url)) return;
+
+    const entry = {
+      id: `${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      url: currentImageItem.url,
+      prompt: lastPrompt || prompt.trim() || 'Untitled artwork',
+      style: selectedStyle,
+      ratio: selectedRatio,
+      seed: currentImageItem.seed,
+      provider: activeProvider,
+      createdAt: Date.now(),
+    };
+    const next = [entry, ...gallery].slice(0, MAX_GALLERY_ITEMS);
+    persistGallery(next);
+  };
+
+  const handleRestoreGalleryItem = (item) => {
+    setError(null);
+    setPrompt(item.prompt);
+    setLastPrompt(item.prompt);
+    setSelectedStyle(item.style || 'none');
+    setSelectedRatio(item.ratio || 'square');
+    setImageItems([{ url: item.url, seed: item.seed ?? null }]);
+    setSelectedImageIndex(0);
+    if (item.seed !== null && item.seed !== undefined) {
+      setLastSeed(item.seed);
+    }
+  };
+
+  const handleDeleteGalleryItem = (id) => {
+    persistGallery(gallery.filter((item) => item.id !== id));
+  };
+
+  const handleClearGallery = () => {
+    persistGallery([]);
+  };
+
+  const handleLockSeed = (seed) => {
+    setSeedInput(String(seed));
+    setLastSeed(seed);
+    setIsPanelOpen(true);
+  };
+
+  const currentImageItem = imageItems[selectedImageIndex] || null;
+  const currentImageUrl = currentImageItem?.url || null;
+  const isCurrentSaved = Boolean(
+    currentImageUrl && gallery.some((item) => item.url === currentImageUrl)
+  );
   const filterStyle = {
     filter: `brightness(${filters.brightness}%) contrast(${filters.contrast}%) saturate(${filters.saturation}%)`,
   };
@@ -411,19 +490,23 @@ function App() {
             filters={filters}
             filterStyle={filterStyle}
             onRetry={lastPrompt ? () => generateImage(lastPrompt) : undefined}
+            activeSeed={currentImageItem?.seed ?? null}
+            onLockSeed={handleLockSeed}
+            onSaveToGallery={handleSaveToGallery}
+            isSaved={isCurrentSaved}
           />
 
           {/* Variation Thumbnails */}
-          {imageUrls.length > 1 && (
+          {imageItems.length > 1 && (
             <div className="variation-thumbnails">
-              {imageUrls.map((url, index) => (
+              {imageItems.map((item, index) => (
                 <button
-                  key={`${url}-${index}`}
+                  key={`${item.url}-${index}`}
                   className={`thumbnail ${index === selectedImageIndex ? 'active' : ''}`}
                   onClick={() => setSelectedImageIndex(index)}
-                  title={`Variation ${index + 1}`}
+                  title={`Variation ${index + 1}${item.seed !== null ? ` (Seed ${item.seed})` : ''}`}
                 >
-                  <img src={url} alt={`Variation ${index + 1}`} />
+                  <img src={item.url} alt={`Variation ${index + 1}`} />
                 </button>
               ))}
             </div>
@@ -468,6 +551,14 @@ function App() {
               </div>
             </div>
           )}
+          {/* Saved Gallery */}
+          <Gallery
+            items={gallery}
+            onRestore={handleRestoreGalleryItem}
+            onDelete={handleDeleteGalleryItem}
+            onClear={handleClearGallery}
+            notice={galleryNotice}
+          />
         </section>
 
         {/* Right Side: All Controls */}
@@ -478,6 +569,7 @@ function App() {
             onPromptChange={setPrompt}
             onGenerate={generateImage}
             isGenerating={isLoading}
+            selectedStyle={selectedStyle}
           />
 
           {/* Prompt History */}
@@ -606,6 +698,9 @@ function App() {
         negativePrompt={negativePrompt}
         onNegativePromptChange={setNegativePrompt}
         onResetNegativePrompt={() => setNegativePrompt(DEFAULT_NEGATIVE_PROMPT)}
+        seedInput={seedInput}
+        onSeedInputChange={setSeedInput}
+        lastSeed={lastSeed}
       />
     </>
   );
